@@ -1,0 +1,222 @@
+# =============================================================================
+# Bayesian Reanalysis of DELC and STDR (SN-DREAMS Study)
+# Figure 1: Prior and posterior densities for log(OR)
+# =============================================================================
+
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import stats
+
+# =============================================================================
+# 1. Data from Raman et al. (2009) - SN-DREAMS Study
+# =============================================================================
+# Reported multivariate OR and 95% CI for DELC vs STDR
+OR = 2.00
+ci_lower = 0.91
+ci_upper = 4.34
+p_value = 0.086
+
+# Convert to log scale
+log_OR = np.log(OR)
+log_ci_lower = np.log(ci_lower)
+log_ci_upper = np.log(ci_upper)
+
+# Calculate standard error from CI (assuming normality on log scale)
+se = (log_ci_upper - log_ci_lower) / (2 * 1.96)
+
+print("=" * 60)
+print("BAYESIAN REANALYSIS OF DELC AND STDR (SN-DREAMS 2009)")
+print("=" * 60)
+print(f"\nOriginal results:")
+print(f"  OR = {OR}, 95% CI = {ci_lower}–{ci_upper}, p = {p_value}")
+print(f"\nLog-scale conversion:")
+print(f"  log(OR) = {log_OR:.2f}")
+print(f"  SE(log(OR)) = {se:.2f}")
+print(f"  95% CI (log-scale) = {log_ci_lower:.2f}–{log_ci_upper:.2f}")
+
+# =============================================================================
+# 2. Bayesian conjugate normal-normal update
+# =============================================================================
+
+# Likelihood (from observed data)
+lik_mean = log_OR
+lik_sd = se
+lik_var = se ** 2
+
+# Prior specifications
+priors = {
+    "Skeptical": {"mu": 0, "sd": 0.5},       # N(0, 0.5²) - assumes small effects
+    "Primary": {"mu": 0, "sd": 1.0},         # N(0, 1²) - weakly regularizing
+    "Optimistic": {"mu": 0.5, "sd": 1.0},    # N(0.5, 1²) - favors positive effect
+    "Uninformative": {"mu": 0, "sd": 1e6}    # N(0, 10⁶) - effectively flat
+}
+
+# Store results
+results = {}
+
+print("\n" + "=" * 60)
+print("BAYESIAN CONJUGATE NORMAL-NORMAL UPDATE")
+print("=" * 60)
+
+for name, prior in priors.items():
+    prior_mean = prior["mu"]
+    prior_var = prior["sd"] ** 2
+    
+    # Conjugate update formulas
+    posterior_var = 1 / ((1 / prior_var) + (1 / lik_var))
+    posterior_sd = np.sqrt(posterior_var)
+    posterior_mean = (prior_mean / prior_var + lik_mean / lik_var) * posterior_var
+    
+    # 95% credible interval
+    ci_lower_post = posterior_mean - 1.96 * posterior_sd
+    ci_upper_post = posterior_mean + 1.96 * posterior_sd
+    
+    # Convert to OR scale
+    post_median_or = np.exp(posterior_mean)
+    ci_lower_or = np.exp(ci_lower_post)
+    ci_upper_or = np.exp(ci_upper_post)
+    
+    # Posterior probabilities for thresholds
+    pr_or_gt_1 = 1 - stats.norm.cdf(0, posterior_mean, posterior_sd)
+    pr_or_gt_1_3 = 1 - stats.norm.cdf(np.log(1.3), posterior_mean, posterior_sd)
+    pr_or_gt_1_5 = 1 - stats.norm.cdf(np.log(1.5), posterior_mean, posterior_sd)
+    pr_or_gt_2 = 1 - stats.norm.cdf(np.log(2.0), posterior_mean, posterior_sd)
+    
+    results[name] = {
+        "post_mean": posterior_mean,
+        "post_sd": posterior_sd,
+        "post_median_or": post_median_or,
+        "ci_lower_or": ci_lower_or,
+        "ci_upper_or": ci_upper_or,
+        "pr_gt_1": pr_or_gt_1,
+        "pr_gt_1_3": pr_or_gt_1_3,
+        "pr_gt_1_5": pr_or_gt_1_5,
+        "pr_gt_2": pr_or_gt_2,
+    }
+    
+    print(f"\n{name} prior:")
+    if name == "Uninformative":
+        print(f"  Prior: effectively flat (N(0, 1e6²))")
+    else:
+        print(f"  Prior: N({prior_mean}, {prior['sd']}²)")
+    print(f"  Posterior mean (log OR): {posterior_mean:.2f}")
+    print(f"  Posterior SD (log OR): {posterior_sd:.2f}")
+    print(f"  Posterior median OR: {post_median_or:.2f}")
+    print(f"  95% credible interval (OR): {ci_lower_or:.2f}–{ci_upper_or:.2f}")
+    print(f"  Pr(OR > 1): {pr_or_gt_1:.0%}")
+    print(f"  Pr(OR > 1.3): {pr_or_gt_1_3:.0%}")
+    print(f"  Pr(OR > 1.5): {pr_or_gt_1_5:.0%}")
+    print(f"  Pr(OR > 2.0): {pr_or_gt_2:.0%}")
+
+# =============================================================================
+# 3. Figure 1: Prior and posterior densities for log(OR)
+# =============================================================================
+
+# Create x-axis range (log OR from -2 to 2.5, covering relevant range)
+x = np.linspace(-2, 2.5, 1000)
+
+# Define densities for each distribution
+# Primary prior: N(0, 1²)
+primary_prior_density = stats.norm.pdf(x, 0, 1)
+
+# Skeptical prior: N(0, 0.5²)
+skeptical_prior_density = stats.norm.pdf(x, 0, 0.5)
+
+# Posterior: N(0.60, 0.37²) - using rounded values for display
+posterior_density = stats.norm.pdf(x, results["Primary"]["post_mean"], results["Primary"]["post_sd"])
+
+# Uninformative prior is not plotted (effectively flat, would be nearly invisible)
+
+# Create the plot
+fig, ax = plt.subplots(figsize=(10, 6))
+
+# Plot densities
+ax.plot(x, skeptical_prior_density, 'b--', linewidth=2, label='Skeptical prior (N(0, 0.5²))')
+ax.plot(x, primary_prior_density, 'g--', linewidth=2, label='Primary prior (N(0, 1²))')
+ax.plot(x, posterior_density, 'r-', linewidth=2.5, label='Posterior (N(0.60, 0.37²))')
+
+# Vertical line at null (log OR = 0)
+ax.axvline(x=0, color='black', linestyle=':', linewidth=1.5, alpha=0.7, label='Null (OR=1)')
+
+# Labels and title
+ax.set_xlabel('log(Odds Ratio)', fontsize=12)
+ax.set_ylabel('Density', fontsize=12)
+ax.set_title('Prior and Posterior Densities for log(OR)', fontsize=14, fontweight='bold')
+
+# Add legend
+ax.legend(loc='upper left', fontsize=10)
+
+# Add grid for readability
+ax.grid(True, alpha=0.3, linestyle='-')
+
+# Add annotation for posterior mean and SD
+post_mean = results["Primary"]["post_mean"]
+post_sd = results["Primary"]["post_sd"]
+ax.annotate(f'Posterior mean = {post_mean:.2f}\nPosterior SD = {post_sd:.2f}',
+            xy=(post_mean, stats.norm.pdf(post_mean, post_mean, post_sd)),
+            xytext=(1.2, 0.7),
+            arrowprops=dict(arrowstyle='->', color='red', lw=1),
+            fontsize=10,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+
+# Add shaded region highlighting posterior mass above null
+x_fill = np.linspace(0, x.max(), 500)
+y_fill = stats.norm.pdf(x_fill, post_mean, post_sd)
+ax.fill_between(x_fill, 0, y_fill, alpha=0.2, color='red', label='Posterior mass where OR>1 (95%)')
+
+# Add annotation for probability above null
+pr_above_null = results["Primary"]["pr_gt_1"]
+ax.annotate(f'Pr(OR > 1) = {pr_above_null:.0%}',
+            xy=(0.5, 0.2),
+            xytext=(0.8, 0.4),
+            arrowprops=dict(arrowstyle='->', color='red', lw=1),
+            fontsize=10,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+
+# Adjust x-axis limits for better visual
+ax.set_xlim(-2, 2.5)
+
+# Adjust y-axis limits to show all curves properly
+ax.set_ylim(0, 1.2)
+
+plt.tight_layout()
+
+# Save the figure (optional - uncomment if you want to save)
+# plt.savefig('figure1_prior_posterior_densities.png', dpi=300, bbox_inches='tight')
+
+plt.show()
+
+# =============================================================================
+# 4. Summary table for manuscript
+# =============================================================================
+
+print("\n" + "=" * 60)
+print("SUMMARY TABLE 1: Bayesian posterior results (primary prior)")
+print("=" * 60)
+print(f"{'Parameter':<30} {'Value':<20}")
+print("-" * 50)
+print(f"{'Posterior mean log(OR)':<30} {results['Primary']['post_mean']:.2f}")
+print(f"{'Posterior SD log(OR)':<30} {results['Primary']['post_sd']:.2f}")
+print(f"{'Posterior median OR':<30} {results['Primary']['post_median_or']:.2f}")
+print(f"{'95% credible interval (OR)':<30} {results['Primary']['ci_lower_or']:.2f}–{results['Primary']['ci_upper_or']:.2f}")
+print(f"{'Pr(OR > 1)':<30} {results['Primary']['pr_gt_1']:.0%}")
+print(f"{'Pr(OR > 1.3)':<30} {results['Primary']['pr_gt_1_3']:.0%}")
+print(f"{'Pr(OR > 1.5)':<30} {results['Primary']['pr_gt_1_5']:.0%}")
+print(f"{'Pr(OR > 2.0)':<30} {results['Primary']['pr_gt_2']:.0%}")
+
+print("\n" + "=" * 60)
+print("SUMMARY TABLE 2: Sensitivity analysis – Pr(OR > 1.3) across priors")
+print("=" * 60)
+print(f"{'Prior type':<25} {'Prior specification':<30} {'Pr(OR > 1.3)':<15}")
+print("-" * 70)
+print(f"{'Skeptical':<25} {'θ ~ N(0, 0.5²)':<30} {results['Skeptical']['pr_gt_1_3']:.0%}")
+print(f"{'Weakly regularizing (primary)':<25} {'θ ~ N(0, 1²)':<30} {results['Primary']['pr_gt_1_3']:.0%}")
+print(f"{'Optimistic':<25} {'θ ~ N(0.5, 1²)':<30} {results['Optimistic']['pr_gt_1_3']:.0%}")
+print(f"{'Uninformative (flat)':<25} {'θ ~ N(0, 1e6²)':<30} {results['Uninformative']['pr_gt_1_3']:.0%}")
+
+print("\n" + "=" * 60)
+print("KEY INTERPRETIVE NOTE")
+print("=" * 60)
+print("Posterior probabilities quantify uncertainty about the odds ratio.")
+print("They do NOT validate clinical utility (AUC 0.59, PPV 19.8% in original study).")
+print("Prior choice materially affects conclusions (range: 70–86% for Pr(OR>1.3)).")
